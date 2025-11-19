@@ -1,0 +1,253 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       String   @id @default(cuid())
+  email    String   @unique
+  name     String?
+  password String
+  role     UserRole @default(STUDENT)
+  avatar   String?
+
+  // Student specific
+  enrollments         Enrollment[]
+  reviews             Review[]
+  payments            Payment[]
+  userProgress        UserProgress[]
+  sessionParticipants LiveSessionParticipant[]
+
+  // Instructor specific  
+  courses           Course[]
+  liveSessions      LiveSession[]
+  instructorProfile InstructorProfile?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model InstructorProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  bio         String?
+  expertise   String[]
+  website     String?
+  socialLinks Json? // { youtube, twitter, linkedin }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("instructor_profiles")
+}
+
+model Course {
+  id            String      @id @default(cuid())
+  title         String
+  description   String
+  thumbnail     String?
+  price         Float
+  discountPrice Float?
+  level         CourseLevel @default(BEGINNER)
+  category      String
+  tags          String[]
+
+  // Relations
+  instructorId String
+  instructor   User           @relation(fields: [instructorId], references: [id])
+  lectures     Lecture[]
+  enrollments  Enrollment[]
+  reviews      Review[]
+  payments     Payment[]
+  userProgress UserProgress[]
+  liveSessions LiveSession[]
+
+  // Metadata
+  isPublished   Boolean @default(false)
+  isFeatured    Boolean @default(false)
+  rating        Float   @default(0)
+  totalReviews  Int     @default(0)
+  totalStudents Int     @default(0)
+  totalHours    Float   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("courses")
+}
+
+model Lecture {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  videoUrl    String
+  duration    Int // in seconds
+  position    Int // order in course
+  isPreview   Boolean @default(false)
+
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id])
+
+  // Progress tracking
+  userProgress UserProgress[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("lectures")
+}
+
+model Enrollment {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id])
+
+  progress  Float   @default(0) // percentage
+  completed Boolean @default(false)
+
+  enrolledAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, courseId])
+  @@map("enrollments")
+}
+
+model UserProgress {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+  lectureId String
+  lecture   Lecture @relation(fields: [lectureId], references: [id])
+  courseId  String
+  course    Course  @relation(fields: [courseId], references: [id])
+
+  isCompleted Boolean   @default(false)
+  watchedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, lectureId])
+  @@map("user_progress")
+}
+
+model Review {
+  id      String  @id @default(cuid())
+  rating  Int // 1-5
+  comment String?
+
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, courseId])
+  @@map("reviews")
+}
+
+model Payment {
+  id       String        @id @default(cuid())
+  amount   Float
+  currency String        @default("INR")
+  status   PaymentStatus @default(PENDING)
+
+  // Razorpay fields
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String?
+  razorpaySignature String?
+
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("payments")
+}
+
+model LiveSession {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  scheduledAt DateTime
+  duration    Int // in minutes
+  status      SessionStatus @default(SCHEDULED)
+
+  // LiveKit integration
+  roomId       String?
+  recordingUrl String?
+
+  instructorId String
+  instructor   User    @relation(fields: [instructorId], references: [id])
+  courseId     String?
+  course       Course? @relation(fields: [courseId], references: [id])
+
+  participants LiveSessionParticipant[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("live_sessions")
+}
+
+model LiveSessionParticipant {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   LiveSession     @relation(fields: [sessionId], references: [id])
+  userId    String
+  user      User            @relation(fields: [userId], references: [id])
+  role      ParticipantRole @default(LISTENER)
+  joinedAt  DateTime        @default(now())
+  leftAt    DateTime?
+
+  @@unique([sessionId, userId])
+  @@map("live_session_participants")
+}
+
+// Enums
+enum UserRole {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  ALL
+}
+
+enum PaymentStatus {
+  PENDING
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum SessionStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum ParticipantRole {
+  HOST
+  SPEAKER
+  LISTENER
+}
